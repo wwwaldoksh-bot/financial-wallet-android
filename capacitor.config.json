@@ -1,0 +1,8 @@
+{
+  "appId": "com.rqamiat.financialwallet",
+  "appName": "Financial Wallet",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
