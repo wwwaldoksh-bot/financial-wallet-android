@@ -1,7 +1,6 @@
 package com.rqamiat.financialwallet;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -108,9 +107,5 @@ public final class MainActivity extends Activity {
                 } catch (Exception ex) { Toast.makeText(this, "تعذر حفظ الملف", Toast.LENGTH_LONG).show(); }
             }
         }
-    }
-    @Override public void onBackPressed() {
-        new AlertDialog.Builder(this).setMessage("إغلاق المحفظة؟")
-            .setNegativeButton("إلغاء", null).setPositiveButton("خروج", (d,w)->finish()).show();
     }
 }
