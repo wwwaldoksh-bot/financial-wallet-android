@@ -50,6 +50,21 @@ jobs:
               for file in ['index.html','icon.png']:
                   assert apk.read('assets/htmlapp/root/'+file)==(p/file).read_bytes()
           PY
+      - name: Prepare release for offline signing
+        run: |
+          set -euo pipefail
+          mkdir -p offline-signing
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/Financial-Wallet-7.0-unsigned.apk
+          "$SDK/zipalign" -c 4 offline-signing/Financial-Wallet-7.0-unsigned.apk
+          cp "$SDK/lib/apksigner.jar" offline-signing/apksigner.jar
+      - name: Upload private offline signing materials
+        uses: actions/upload-artifact@v4
+        with:
+          name: Financial-Wallet-7.0-offline-signing
+          path: offline-signing/
+          retention-days: 3
+          if-no-files-found: error
       - name: Sign release when original key is configured
         env:
           WALLET_KEYSTORE_B64: ${{ secrets.WALLET_KEYSTORE_B64 }}
