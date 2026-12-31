@@ -22,6 +22,15 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.print.PrintManager;
+import android.print.PrintAttributes;
 
 public final class MainActivity extends FragmentActivity {
     private static final String HOME = "file:///android_asset/htmlapp/root/index.html";
@@ -33,8 +42,101 @@ public final class MainActivity extends FragmentActivity {
     private boolean locked, prompting, foreground, externalPicker;
     private int purpose; // 0=unlock, 1=enable, 2=disable
     private ValueCallback<Uri[]> chooser;
-    private String pendingExport;
+    private byte[] pendingExport;
     private final ExecutorService files = Executors.newSingleThreadExecutor();
+    private static final String VAULT_ALIAS = "rqamiat-wallet-aes-v8";
+    private static final byte[] MAGIC = new byte[]{'R','Q','W','8'};
+    private static final int MAX_VAULT = 20_000_000;
+    private synchronized SecretKey dataKey(boolean create) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (store.containsAlias(VAULT_ALIAS)) return (SecretKey)store.getKey(VAULT_ALIAS, null);
+        if (!create) throw new IOException("Missing encryption key");
+        KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        gen.init(new KeyGenParameterSpec.Builder(VAULT_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).setRandomizedEncryptionRequired(true).build());
+        return gen.generateKey();
+    }
+    private synchronized byte[] seal(byte[] raw, String context) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, dataKey(true));
+        c.updateAAD(context.getBytes(StandardCharsets.UTF_8));
+        byte[] iv = c.getIV(), ct = c.doFinal(raw);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(MAGIC); out.write(iv.length); out.write(iv); out.write(ct);
+        return out.toByteArray();
+    }
+    private synchronized byte[] unseal(byte[] raw, String context) throws Exception {
+        if (raw.length < 34 || !Arrays.equals(Arrays.copyOf(raw,4),MAGIC) || raw[4] != 12) throw new IOException("Bad vault");
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, dataKey(false), new GCMParameterSpec(128,Arrays.copyOfRange(raw,5,17)));
+        c.updateAAD(context.getBytes(StandardCharsets.UTF_8));
+        return c.doFinal(Arrays.copyOfRange(raw,17,raw.length));
+    }
+    private File vaultFile(String key) throws IOException {
+        if (!Arrays.asList("rqamiat_wallet_local_v4","rqamiat_financial_wallet_v2","rqamiat_recurring_v5").contains(key)) throw new IOException("Invalid key");
+        File dir = new File(getFilesDir(),"wallet-vault-v8");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create vault");
+        return new File(dir,key+".bin");
+    }
+    private boolean vaultExists(android.util.AtomicFile file) {
+        File base=file.getBaseFile();
+        return base.exists() || new File(base.getPath()+".bak").exists();
+    }
+    private synchronized String vaultReadValue(String key) {
+        try {
+            android.util.AtomicFile file=new android.util.AtomicFile(vaultFile(key));
+            if(!vaultExists(file))return "!ABSENT";
+            byte[] enc=file.readFully();
+            if(enc.length>MAX_VAULT+128) return "!ERROR";
+            return new String(unseal(enc,key),StandardCharsets.UTF_8);
+        }catch(Exception e){return "!ERROR";}
+    }
+    private synchronized boolean vaultWriteValue(String key,String value) {
+        android.util.AtomicFile file=null; FileOutputStream out=null;
+        try{
+            byte[] plain=value.getBytes(StandardCharsets.UTF_8);
+            if(plain.length>MAX_VAULT)return false;
+            file=new android.util.AtomicFile(vaultFile(key));
+            if(vaultExists(file)&&"!ERROR".equals(vaultReadValue(key)))return false;
+            byte[] enc=seal(plain,key);
+            if(!Arrays.equals(plain,unseal(enc,key)))return false;
+            out=file.startWrite();out.write(enc);file.finishWrite(out);out=null;
+            return true;
+        }catch(Exception e){if(file!=null&&out!=null)file.failWrite(out);return false;}
+    }
+    private void encryptLegacySnapshots() {
+        File dir=new File(getFilesDir(),"wallet-backups");
+        File[] files=dir.listFiles((d,n)->n.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}\\.json"));
+        if(files==null)return;
+        for(File source:files){
+            android.util.AtomicFile f=new android.util.AtomicFile(source);FileOutputStream out=null;
+            try{
+                if(source.length()>MAX_VAULT)continue;
+                byte[] original=f.readFully();
+                if(original.length>=4&&Arrays.equals(Arrays.copyOf(original,4),MAGIC))continue;
+                String day=source.getName().replace(".json","");
+                byte[] encrypted=seal(original,"snapshot:"+day);
+                if(!Arrays.equals(original,unseal(encrypted,"snapshot:"+day)))continue;
+                out=f.startWrite();out.write(encrypted);f.finishWrite(out);out=null;
+            }catch(Exception e){if(out!=null)f.failWrite(out);}
+        }
+    }
+    private WebView reportWeb;
+    private void printReport(String html){
+        if(locked||html.length()>MAX_VAULT)return;
+        if(reportWeb!=null){reportWeb.destroy();reportWeb=null;}
+        reportWeb=new WebView(this);reportWeb.getSettings().setJavaScriptEnabled(false);reportWeb.getSettings().setBlockNetworkLoads(true);
+        reportWeb.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){
+                PrintManager manager=(PrintManager)getSystemService(PRINT_SERVICE);
+                if(manager==null)return;
+                manager.print("Financial Wallet",view.createPrintDocumentAdapter("Financial Wallet"),new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+            }
+        });
+        reportWeb.loadDataWithBaseURL(null,html,"text/html","UTF-8",null);
+    }
 
     private boolean enabled() { return prefs.getBoolean("biometric", false); }
     private int authenticators() {
@@ -109,6 +211,7 @@ public final class MainActivity extends FragmentActivity {
                 if(purpose==2) prefs.edit().putBoolean("biometric",false).apply();
                 cover(false);
                 updateBioStatus();
+                web.evaluateJavascript("if(typeof autoUpdatesNow==='function')autoUpdatesNow()",null);
             }
             @Override public void onAuthenticationError(int code, CharSequence message) {
                 prompting=false;
@@ -164,6 +267,7 @@ public final class MainActivity extends FragmentActivity {
             }
         });
         web.loadUrl(HOME);
+        files.execute(this::encryptLegacySnapshots);
     }
     @Override protected void onResume() {
         super.onResume();
@@ -176,19 +280,125 @@ public final class MainActivity extends FragmentActivity {
         super.onPause();
     }
     private void export(String content,String filename,String mime) {
-        if(locked||pendingExport!=null||content.length()>20_000_000)return;
+        exportBytes(content.getBytes(StandardCharsets.UTF_8), filename, mime.startsWith("text/csv")?"text/csv":"application/json");
+    }
+    private void exportBytes(byte[] content,String filename,String mime) {
+        if(locked||pendingExport!=null||content.length>MAX_VAULT)return;
         pendingExport=content;
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType(mime.startsWith("text/csv")?"text/csv":"application/json");
+        i.setType(mime);
         i.putExtra(Intent.EXTRA_TITLE,filename.replaceAll("[^A-Za-z0-9._-]","_"));
         try{externalPicker=true;startActivityForResult(i,SAVE);}
         catch(Exception ex){externalPicker=false;pendingExport=null;Toast.makeText(this,"تعذر فتح نافذة الحفظ",Toast.LENGTH_LONG).show();}
     }
+    private static final String UPDATE_API = "https://api.github.com/repos/wwwaldoksh-bot/financial-wallet-android/releases/latest";
+    private static final String RELEASE_PREFIX = "/wwwaldoksh-bot/financial-wallet-android/releases/download/";
+    private static final String UPDATE_CERT = "37055b7d70ca9db690c5d4cee31d849d2d38927f9262dcd5ce58fe173bf7ad6c";
+    private boolean updateBusy;
+    private long installedVersion() throws android.content.pm.PackageManager.NameNotFoundException {
+        android.content.pm.PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),0);
+        return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;
+    }
+    private java.net.HttpURLConnection openHttps(String raw, boolean download) throws Exception {
+        java.net.URL url=new java.net.URL(raw);
+        for(int i=0;i<5;i++){
+            String host=url.getHost().toLowerCase(Locale.ROOT);
+            if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null||(url.getPort()!=-1&&url.getPort()!=443))throw new IOException("Invalid URL");
+            if(download?!Arrays.asList("github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com").contains(host):!host.equals("api.github.com"))throw new IOException("Invalid host");
+            java.net.HttpURLConnection c=(java.net.HttpURLConnection)url.openConnection();
+            c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent","Financial-Wallet-Android");
+            if(!download)c.setRequestProperty("Accept","application/vnd.github+json");
+            int code=c.getResponseCode();
+            if(code>=300&&code<400&&download){String location=c.getHeaderField("Location");c.disconnect();if(location==null)throw new IOException("Missing redirect");url=new java.net.URL(url,location);continue;}
+            return c;
+        }
+        throw new IOException("Redirect limit");
+    }
+    private String readLimited(InputStream in,int limit)throws IOException{
+        try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;while((n=stream.read(b))!=-1){if(out.size()+n>limit)throw new IOException("Too large");out.write(b,0,n);}return out.toString("UTF-8");
+        }
+    }
+    private void updateToast(String s){runOnUiThread(()->Toast.makeText(this,s,Toast.LENGTH_LONG).show());}
+    private static long versionFromTag(String tag){
+        String t=tag.replaceFirst("^[vV]","");
+        if(!t.matches("[0-9]{1,3}\\.[0-9]{1,2}(\\.[0-9]{1,2})?"))return -1;
+        String[] p=t.split("\\.");return Long.parseLong(p[0])*10000+Long.parseLong(p[1])*100+(p.length>2?Long.parseLong(p[2]):0);
+    }
+    private void checkRelease(boolean silent){
+        if(locked||updateBusy)return;
+        if(!getPackageName().equals("com.rqamiat.financialwallet")){if(!silent)updateToast("التحديث المباشر متاح للإصدار الرسمي فقط");return;}
+        updateBusy=true;
+        files.execute(()->{
+            try{
+                java.net.HttpURLConnection c=openHttps(UPDATE_API,false);String raw;
+                try{if(c.getResponseCode()==404){if(!silent)updateToast("لا يوجد إصدار منشور للتحديث بعد");return;}if(c.getResponseCode()!=200)throw new IOException("Release API error");raw=readLimited(c.getInputStream(),1_000_000);}finally{c.disconnect();}
+                org.json.JSONObject release=new org.json.JSONObject(raw);
+                String tag=release.optString("tag_name");long version=versionFromTag(tag);
+                if(version<=installedVersion()||release.optBoolean("draft")||release.optBoolean("prerelease")){if(!silent)updateToast("لا يوجد تحديث أحدث متاح");return;}
+                org.json.JSONArray assets=release.optJSONArray("assets");String download=null;
+                if(assets!=null)for(int i=0;i<assets.length();i++){org.json.JSONObject a=assets.getJSONObject(i);String n=a.optString("name");String u=a.optString("browser_download_url");java.net.URL url=new java.net.URL(u);
+                    if(n.matches("Financial[-_]Wallet[-_][0-9.]+\\.apk")&&"https".equals(url.getProtocol())&&"github.com".equalsIgnoreCase(url.getHost())&&url.getPath().startsWith(RELEASE_PREFIX)&&a.optLong("size",0)>0&&a.optLong("size")<=100_000_000){download=u;break;}}
+                if(download==null){if(!silent)updateToast("الإصدار موجود لكن لا يوجد ملف APK رسمي");return;}
+                String verifiedUrl=download;
+                runOnUiThread(()->{if(!foreground||locked)return;new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("تحديث متاح: "+tag)
+                        .setMessage("سيتم تنزيل ملف APK من GitHub والتحقق من معرّف التطبيق وشهادة التوقيع قبل فتح مثبت Android.").setNegativeButton("لاحقاً",null)
+                        .setPositiveButton("تنزيل",(d,w)->downloadUpdate(verifiedUrl)).show();});
+            }catch(Exception e){if(!silent)updateToast("تعذر التحقق من التحديثات. تحقق من الاتصال.");}
+            finally{runOnUiThread(()->updateBusy=false);}
+        });
+    }
+    @SuppressWarnings("deprecation")
+    private boolean authenticUpdate(File file)throws Exception{
+        android.content.pm.PackageManager pm=getPackageManager();
+        android.content.pm.PackageInfo p=pm.getPackageArchiveInfo(file.getAbsolutePath(),Build.VERSION.SDK_INT>=28?android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES:android.content.pm.PackageManager.GET_SIGNATURES);
+        if(p==null||!getPackageName().equals(p.packageName))return false;
+        long ver=Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;if(ver<=installedVersion())return false;
+        android.content.pm.Signature[] signatures=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;
+        if(signatures==null||signatures.length!=1)return false;
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());StringBuilder h=new StringBuilder();for(byte b:digest)h.append(String.format(Locale.US,"%02x",b&255));
+        return UPDATE_CERT.equals(h.toString());
+    }
+    private void downloadUpdate(String url){
+        if(locked||updateBusy)return;updateBusy=true;updateToast("جاري تنزيل التحديث والتحقق منه...");
+        files.execute(()->{
+            File dir=new File(getCacheDir(),"wallet-updates");File apk=new File(dir,"financial-wallet-update.apk");
+            try{
+                if(!dir.exists()&&!dir.mkdirs())throw new IOException("Directory error");
+                java.net.HttpURLConnection c=openHttps(url,true);
+                try{
+                    if(c.getResponseCode()!=200)throw new IOException("Download failed");
+                    try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(apk,false)){byte[] b=new byte[8192];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>100_000_000)throw new IOException("APK too large");out.write(b,0,n);}}
+                }finally{c.disconnect();}
+                if(!authenticUpdate(apk))throw new IOException("Wrong signature, package or version");
+                runOnUiThread(()->{if(!foreground||locked){updateToast("تم التحقق من التحديث. أعد فتح التحديثات لتثبيته.");return;}
+                    if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
+                        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("تثبيت التحديث")
+                            .setMessage("Android يتطلب السماح لهذا التطبيق بفتح مثبت الحزم. يمكنك السماح بذلك بنفسك ثم إعادة التحقق من التحديث.")
+                            .setNegativeButton("إلغاء",null).setPositiveButton("إعدادات Android",(d,w)->{
+                                try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){updateToast("افتح إعدادات Android للسماح بتثبيت التطبيق");}
+                            }).show();return;}
+                    try{Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",apk);
+                        Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(uri,"application/vnd.android.package-archive");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(intent);
+                    }catch(Exception e){updateToast("تعذر فتح مثبت Android");}
+                });
+            }catch(Exception ex){if(apk.exists())apk.delete();updateToast("لم يتم تثبيت التحديث: تعذر التنزيل أو التحقق من الهوية والتوقيع");}
+            finally{runOnUiThread(()->updateBusy=false);}
+        });
+    }
     private final class Bridge {
+        @JavascriptInterface public String vaultRead(String key){return vaultReadValue(key);}
+        @JavascriptInterface public boolean vaultWrite(String key,String value){return vaultWriteValue(key,value);}
+        @JavascriptInterface public void printReport(String html){runOnUiThread(()->MainActivity.this.printReport(html));}
         @JavascriptInterface public void status(){runOnUiThread(()->updateBioStatus());}
         @JavascriptInterface public void toggleBiometric(){runOnUiThread(()->{if(!locked)authenticate(enabled()?2:1);});}
         @JavascriptInterface public void save(String content,String filename,String mime){runOnUiThread(()->export(content,filename,mime));}
+        @JavascriptInterface public void saveBinary(String data,String filename,String mime){
+            if(data.length()>MAX_VAULT||!mime.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))return;
+            try{byte[] bytes=android.util.Base64.decode(data,android.util.Base64.DEFAULT);runOnUiThread(()->exportBytes(bytes,filename,mime));}catch(IllegalArgumentException ignored){}
+        }
         @JavascriptInterface public void snapshot(String content){
             if(content.length()>20_000_000)return;
             files.execute(()->{
@@ -198,10 +408,10 @@ public final class MainActivity extends FragmentActivity {
                 android.util.AtomicFile file=new android.util.AtomicFile(new File(directory,day+".json"));
                 FileOutputStream stream=null;
                 try{
-                    stream=file.startWrite();stream.write(content.getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);
+                    stream=file.startWrite();stream.write(seal(content.getBytes(StandardCharsets.UTF_8),"snapshot:"+day));file.finishWrite(stream);
                     File[] list=directory.listFiles((d,n)->n.endsWith(".json"));
                     if(list!=null){Arrays.sort(list,Comparator.comparing(File::getName).reversed());for(int i=7;i<list.length;i++)if(!list[i].delete())break;}
-                }catch(IOException ex){if(stream!=null)file.failWrite(stream);}
+                }catch(Exception ex){if(stream!=null)file.failWrite(stream);}
             });
         }
         @JavascriptInterface public void exportSnapshot(){
@@ -214,14 +424,22 @@ public final class MainActivity extends FragmentActivity {
                 try(FileInputStream in=new FileInputStream(list[0]);ByteArrayOutputStream buf=new ByteArrayOutputStream()){
                     byte[] chunk=new byte[8192];int n;
                     while((n=in.read(chunk))!=-1){buf.write(chunk,0,n);if(buf.size()>20_000_000)throw new IOException();}
-                    export(buf.toString("UTF-8"),"financial-wallet-auto-"+list[0].getName(),"application/json");
-                }catch(IOException ex){Toast.makeText(MainActivity.this,"تعذر قراءة النسخة",Toast.LENGTH_LONG).show();}
+                    byte[] bytes=buf.toByteArray();
+                    if(bytes.length>=4&&Arrays.equals(Arrays.copyOf(bytes,4),MAGIC)){
+                        String day=list[0].getName().replace(".json","");
+                        bytes=unseal(bytes,"snapshot:"+day);
+                    }
+                    export(new String(bytes,StandardCharsets.UTF_8),"financial-wallet-auto-"+list[0].getName(),"application/json");
+                }catch(Exception ex){Toast.makeText(MainActivity.this,"تعذر قراءة النسخة",Toast.LENGTH_LONG).show();}
             });
         }
-        @JavascriptInterface public void checkUpdates(){runOnUiThread(()->{
-            if(locked)return;
-            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/wwwaldoksh-bot/financial-wallet-android/actions/workflows/wallet-7-apk.yml")));}
-            catch(Exception ex){Toast.makeText(MainActivity.this,"تعذر فتح صفحة الإصدارات",Toast.LENGTH_LONG).show();}
+        @JavascriptInterface public void checkUpdates(){runOnUiThread(()->checkRelease(false));}
+        @JavascriptInterface public void autoCheckUpdates(boolean active){runOnUiThread(()->{
+            if(!active)return;
+            long now=System.currentTimeMillis();
+            if(now-prefs.getLong("last_update_check",0)>86400000L&&!locked&&!updateBusy){
+                prefs.edit().putLong("last_update_check",now).apply();checkRelease(true);
+            }
         });}
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -229,15 +447,15 @@ public final class MainActivity extends FragmentActivity {
         if(request==PICK && chooser!=null){
             chooser.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);chooser=null;externalPicker=false;
         }else if(request==SAVE){
-            String content=pendingExport;pendingExport=null;externalPicker=false;
+            byte[] content=pendingExport;pendingExport=null;externalPicker=false;
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&content!=null){
                 try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                     if(out==null)throw new IOException();
-                    out.write(content.getBytes(StandardCharsets.UTF_8));
+                    out.write(content);
                     Toast.makeText(this,"تم حفظ الملف",Toast.LENGTH_SHORT).show();
                 }catch(Exception ex){Toast.makeText(this,"تعذر حفظ الملف",Toast.LENGTH_LONG).show();}
             }
         }
     }
-    @Override protected void onDestroy(){files.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){files.shutdown();if(reportWeb!=null){reportWeb.destroy();reportWeb=null;}super.onDestroy();}
 }
