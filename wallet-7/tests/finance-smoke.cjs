@@ -1,0 +1,45 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+try{
+const page=await browser.newPage({viewport:{width:390,height:844}});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+await page.goto('file://'+path.resolve(__dirname,'../app/src/main/assets/htmlapp/root/index.html'));
+await page.evaluate(()=>{state={version:2,funds:[{id:1,name:'الادخار',balance:10000,goal:50000},{id:2,name:'الطوارئ',balance:20000,goal:0},{id:3,name:'النفقات',balance:30000,goal:0},{id:4,name:'السفر',balance:40000,goal:0}],tx:[],bank:100000,currency:'AED',nextId:5};save();});
+assert.equal(await page.locator('#homeFunds .fund-card').count(),4);
+assert.equal(await page.locator('#homeFunds .reorder-mini').count(),0);
+assert.match(await page.locator('#v7ReconStatus').textContent(),/متطابقة/);
+await page.evaluate(()=>openAllocation());
+await page.locator('#splitTotal').fill('100');
+await page.locator('#split-1').fill('40');await page.locator('#split-2').fill('60');
+await page.locator('#modalSave').click();
+assert.equal(await page.evaluate(()=>total()),110000);
+assert.equal(await page.evaluate(()=>state.tx.length),2);
+await page.evaluate(()=>openAllocation());
+await page.locator('#splitTotal').fill('20');await page.locator('#split-1').fill('10');await page.locator('#modalSave').click();
+assert.equal(await page.evaluate(()=>total()),110000);await page.evaluate(()=>closeModal());
+await page.evaluate(()=>{go('funds');openFund(1)});
+await page.locator('#fBudget').fill('80');await page.locator('#modalSave').click();
+assert.equal(await page.evaluate(()=>fund(1).budget),8000);
+await page.evaluate(()=>openTx('withdraw',1));await page.locator('#tAmount').fill('25');await page.locator('#modalSave').click();
+assert.equal(await page.evaluate(()=>monthlySpent(1)),2500);
+const balance=await page.evaluate(()=>total());
+await page.evaluate(()=>cancelTx(state.tx.at(-1).id));assert.equal(await page.evaluate(()=>total()),balance+2500);
+await page.evaluate(()=>undoOperation());assert.equal(await page.evaluate(()=>total()),balance);
+await page.evaluate(()=>{go('settings');toggleTheme();togglePrivate()});
+assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+assert.match(await page.locator('html').getAttribute('class'),/v7-private/);
+await page.reload();assert.equal(await page.evaluate(()=>total()),balance);
+assert.equal(await page.evaluate(()=>fund(1).budget),8000);
+assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+const backup=await page.evaluate(()=>backupData());
+await page.evaluate(()=>{state.funds=[];state.tx=[];save();go('settings')});
+await page.locator('#restore').setInputFiles({name:'wallet-v6.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
+await page.waitForFunction(()=>state.funds.length===4);
+assert.equal(await page.evaluate(()=>total()),balance);
+assert.deepEqual(errors,[]);
+console.log('PASS: v6 schema, reconciliation, all home funds, ordering, split deposit, validation, budget, withdrawal, undo, preferences, reload');
+}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

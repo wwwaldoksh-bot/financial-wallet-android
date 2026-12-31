@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.rqamiat.financialwallet'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    defaultConfig {
+        applicationId 'com.rqamiat.financialwallet'
+        minSdk 24
+        targetSdk 36
+        versionCode 70000
+        versionName '7.0'
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview7'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [walletLabel: 'Financial Wallet 7']
+        }
+        release {
+            minifyEnabled false
+            manifestPlaceholders = [walletLabel: 'Financial Wallet']
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation "androidx.biometric:biometric:1.1.0"; implementation "androidx.fragment:fragment:1.8.5" }

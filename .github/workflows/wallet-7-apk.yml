@@ -1,0 +1,79 @@
+name: Financial Wallet 7.0 APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['wallet-7/**', '.github/workflows/wallet-7-apk.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test financial interface and backup restoration
+        working-directory: wallet-7
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          if command -v google-chrome >/dev/null; then export CHROMIUM_PATH="$(command -v google-chrome)"; else npx playwright install --with-deps chromium; fi
+          node tests/finance-smoke.cjs
+      - name: Build Android
+        working-directory: wallet-7
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:lintRelease
+      - name: Check package identity and bundled source
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          RELEASE=wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='70000' versionName='7.0'"
+          "$SDK/apksigner" verify wallet-7/app/build/outputs/apk/debug/app-debug.apk
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          p=Path('wallet-7/app/src/main/assets/htmlapp/root')
+          with zipfile.ZipFile('wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk') as apk:
+              for file in ['index.html','icon.png']:
+                  assert apk.read('assets/htmlapp/root/'+file)==(p/file).read_bytes()
+          PY
+      - name: Sign release when original key is configured
+        env:
+          WALLET_KEYSTORE_B64: ${{ secrets.WALLET_KEYSTORE_B64 }}
+          WALLET_KEYSTORE_PASSWORD: ${{ secrets.WALLET_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp wallet-7/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-7.0-preview.apk
+          if [ -z "$WALLET_KEYSTORE_B64" ] || [ -z "$WALLET_KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Original signing secrets not configured. Preview only; cannot update installed wallet."
+            exit 0
+          fi
+          KS="$RUNNER_TEMP/wallet-signing.p12"
+          trap 'rm -f "$KS"' EXIT
+          umask 077
+          printf '%s' "$WALLET_KEYSTORE_B64" | base64 --decode > "$KS"
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$SDK/apksigner" sign --ks "$KS" --ks-key-alias financialwallet --ks-pass env:WALLET_KEYSTORE_PASSWORD --key-pass env:WALLET_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
+          "$SDK/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" | grep -F 'Signer #1 certificate SHA-256 digest: 37055b7d70ca9db690c5d4cee31d849d2d38927f9262dcd5ce58fe173bf7ad6c'
+          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-7.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Financial-Wallet-7.0-APK
+          path: output/*.apk
+          if-no-files-found: error
+          retention-days: 30
