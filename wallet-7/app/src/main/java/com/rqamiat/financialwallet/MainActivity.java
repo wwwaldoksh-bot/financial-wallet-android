@@ -56,6 +56,8 @@ public final class MainActivity extends FragmentActivity {
     private int purpose; // 0=unlock, 1=enable, 2=disable
     private ValueCallback<Uri[]> chooser;
     private byte[] pendingExport;
+    private String pendingQuickAction;
+    private boolean pageLoaded;
     private final ExecutorService files = Executors.newSingleThreadExecutor();
     private WebView reportWeb;
 
@@ -94,7 +96,7 @@ public final class MainActivity extends FragmentActivity {
     }
 
     private File vaultFile(String key) throws IOException {
-        if (!Arrays.asList("rqamiat_wallet_local_v4", "rqamiat_financial_wallet_v2", "rqamiat_recurring_v5").contains(key))
+        if (!Arrays.asList("rqamiat_wallet_local_v4", "rqamiat_financial_wallet_v2", "rqamiat_recurring_v5", "rqamiat_debts_v8", "rqamiat_categories_v8").contains(key))
             throw new IOException("Invalid key");
         File dir = new File(getFilesDir(), "wallet-vault-v8");
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create vault");
@@ -363,6 +365,7 @@ public final class MainActivity extends FragmentActivity {
                 cover(false);
                 updateBioStatus();
                 web.evaluateJavascript("if(typeof autoUpdatesNow==='function')autoUpdatesNow()", null);
+                dispatchQuickAction();
             }
             @Override public void onAuthenticationError(int code, CharSequence message) {
                 prompting = false;
@@ -398,8 +401,10 @@ public final class MainActivity extends FragmentActivity {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (HOME.equals(url)) {
+                    pageLoaded = true;
                     view.evaluateJavascript("if(typeof download==='function'){download=function(content,name,type){WalletAndroid.save(String(content),String(name),String(type));};}", null);
                     updateBioStatus();
+                    dispatchQuickAction();
                 }
             }
         });
@@ -419,13 +424,67 @@ public final class MainActivity extends FragmentActivity {
             }
         });
         web.loadUrl(HOME);
+        captureQuickAction(getIntent());
+        registerDynamicShortcuts();
         files.execute(this::encryptLegacySnapshots);
+    }
+
+    private void registerDynamicShortcuts() {
+        if (Build.VERSION.SDK_INT < 25) return;
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) return;
+            List<android.content.pm.ShortcutInfo> list = new ArrayList<>();
+            String[][] defs = new String[][]{
+                {"quick_deposit", "deposit", getString(R.string.shortcut_deposit_short), getString(R.string.shortcut_deposit_long)},
+                {"quick_withdraw", "withdraw", getString(R.string.shortcut_withdraw_short), getString(R.string.shortcut_withdraw_long)},
+                {"quick_transfer", "transfer", getString(R.string.shortcut_transfer_short), getString(R.string.shortcut_transfer_long)}
+            };
+            int[] icons = new int[]{R.drawable.ic_shortcut_deposit, R.drawable.ic_shortcut_withdraw, R.drawable.ic_shortcut_transfer};
+            for (int i = 0; i < defs.length; i++) {
+                Intent intent = new Intent(this, MainActivity.class);
+                intent.setAction(Intent.ACTION_VIEW);
+                intent.putExtra("quick_action", defs[i][1]);
+                list.add(new android.content.pm.ShortcutInfo.Builder(this, defs[i][0])
+                    .setShortLabel(defs[i][2])
+                    .setLongLabel(defs[i][3])
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, icons[i]))
+                    .setIntent(intent)
+                    .build());
+            }
+            sm.setDynamicShortcuts(list);
+        } catch (Exception ignored) {}
+    }
+
+    private void captureQuickAction(Intent intent) {
+        if (intent == null) return;
+        String act = intent.getStringExtra("quick_action");
+        if (Arrays.asList("deposit", "withdraw", "transfer").contains(act)) {
+            pendingQuickAction = act;
+            intent.removeExtra("quick_action");
+            dispatchQuickAction();
+        }
+    }
+
+    private void dispatchQuickAction() {
+        if (pendingQuickAction == null || !pageLoaded || locked || web == null) return;
+        String act = pendingQuickAction;
+        pendingQuickAction = null;
+        web.post(() -> web.evaluateJavascript("if(typeof openQuickAction==='function')openQuickAction('" + act + "')", null));
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureQuickAction(intent);
     }
 
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        if (externalPicker && pendingExport == null && chooser == null) externalPicker = false;
         if (enabled() && locked && !prompting && !externalPicker) web.post(() -> authenticate(0));
+        else dispatchQuickAction();
     }
 
     @Override protected void onPause() {
@@ -599,6 +658,46 @@ public final class MainActivity extends FragmentActivity {
         @JavascriptInterface public boolean receiptSave(String id, String dataUrl) { return receiptWriteValue(id, dataUrl); }
         @JavascriptInterface public String receiptRead(String id) { return receiptReadValue(id); }
         @JavascriptInterface public void receiptDelete(String id) { files.execute(() -> receiptDeleteValue(id)); }
+        @JavascriptInterface public String receiptStats() {
+            File dir = new File(getFilesDir(), "wallet-receipts");
+            File[] list = dir.listFiles((d, n) -> n.endsWith(".bin"));
+            int count = 0; long bytes = 0;
+            if (list != null) { for (File f : list) { count++; bytes += f.length(); } }
+            return "{\"count\":" + count + ",\"bytes\":" + bytes + "}";
+        }
+        @JavascriptInterface public void shareEncrypted(String content, String filename) {
+            if (locked || content == null || content.length() > MAX_VAULT) return;
+            files.execute(() -> {
+                try {
+                    File dir = new File(getCacheDir(), "wallet-shares");
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("Share dir error");
+                    String safeName = (filename == null ? "financial-wallet-encrypted.json" : filename).replaceAll("[^A-Za-z0-9._-]", "_");
+                    if (!safeName.endsWith(".json")) safeName += ".json";
+                    File target = new File(dir, safeName);
+                    try (FileOutputStream out = new FileOutputStream(target, false)) {
+                        out.write(content.getBytes(StandardCharsets.UTF_8));
+                    }
+                    Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".updates", target);
+                    runOnUiThread(() -> {
+                        if (locked || !foreground) return;
+                        try {
+                            Intent share = new Intent(Intent.ACTION_SEND);
+                            share.setType("application/json");
+                            share.putExtra(Intent.EXTRA_STREAM, uri);
+                            share.putExtra(Intent.EXTRA_SUBJECT, "Financial Wallet Encrypted Backup");
+                            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            externalPicker = true;
+                            startActivity(Intent.createChooser(share, "مشاركة النسخة المشفّرة"));
+                        } catch (Exception ex) {
+                            externalPicker = false;
+                            updateToast("تعذر فتح قائمة المشاركة");
+                        }
+                    });
+                } catch (Exception ex) {
+                    updateToast("تعذر تجهيز النسخة للمشاركة");
+                }
+            });
+        }
         @JavascriptInterface public void setTheme(boolean dark) {
             prefs.edit().putBoolean("dark_theme", dark).apply();
             runOnUiThread(() -> applySystemBars(dark));

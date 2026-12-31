@@ -1,0 +1,8 @@
+<resources>
+    <string name="shortcut_deposit_short">إيداع سريع</string>
+    <string name="shortcut_deposit_long">تسجيل إيداع سريع</string>
+    <string name="shortcut_withdraw_short">سحب سريع</string>
+    <string name="shortcut_withdraw_long">تسجيل سحب سريع</string>
+    <string name="shortcut_transfer_short">تحويل سريع</string>
+    <string name="shortcut_transfer_long">تحويل بين الصناديق</string>
+</resources>

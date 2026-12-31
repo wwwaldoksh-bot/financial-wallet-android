@@ -1,1 +1,4 @@
-<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="wallet-updates" path="wallet-updates/"/></paths>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="wallet-updates" path="wallet-updates/"/>
+    <cache-path name="wallet-shares" path="wallet-shares/"/>
+</paths>

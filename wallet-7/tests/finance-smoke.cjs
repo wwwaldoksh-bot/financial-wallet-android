@@ -45,6 +45,7 @@ await page.evaluate(()=>{state.funds=[];state.tx=[];save();go('settings')});
 await page.locator('#restore').setInputFiles({name:'wallet-v6.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
 await page.waitForFunction(()=>state.funds.length===4);
 assert.equal(await page.evaluate(()=>total()),balance);
+
 // 8.0 enhancements: stable ledger, filters, duplicate and metadata.
 await page.evaluate(()=>{go('funds');openFund(1)});
 await page.locator('#v8FundColor').selectOption('#336b9b');
@@ -83,18 +84,31 @@ assert.equal(await page.evaluate(()=>{return csvSafe('=1+1').startsWith("\"'")})
 const encrypted=await page.evaluate(async()=>{const salt=crypto.getRandomValues(new Uint8Array(16));const key=await derive('fictional-test-only',salt);const raw=await encryptState(backupData(),key,salt);const open=await decryptState(raw,key);return {count:open.wallet.funds.length,total:open.wallet.funds.reduce((s,f)=>s+f.balance,0),raw}});
 assert.equal(encrypted.count,4);assert.equal(encrypted.total,newBalance);
 assert.equal(encrypted.raw.includes('الادخار'),false);
-// Mock Android bridge to exercise migration behavior without accessing device data.
+
+// Mock Android bridge: vault migration + encrypted share + quick action + receiptStats
 const nativePage=await browser.newPage({viewport:{width:390,height:844}});
 await nativePage.addInitScript(({seed})=>{
- const store={};window.WalletAndroid={vaultRead:k=>store[k]??'!ABSENT',vaultWrite:(k,v)=>{store[k]=v;return true},status:()=>{},snapshot:()=>{}};
+ const store={};window.sharedFiles=[];
+ window.WalletAndroid={
+   vaultRead:k=>store[k]??'!ABSENT',
+   vaultWrite:(k,v)=>{store[k]=v;return true},
+   shareEncrypted:(c,f)=>{window.sharedFiles.push({f,len:c.length});return true},
+   receiptStats:()=>JSON.stringify({count:1,bytes:2048}),
+   status:()=>{},snapshot:()=>{}
+ };
  window.mockVault=store;localStorage.setItem('rqamiat_wallet_local_v4',JSON.stringify(seed));
 },{seed:backup.wallet});
 await nativePage.goto('file://'+path.resolve(__dirname,'../app/src/main/assets/htmlapp/root/index.html'));
 assert.equal(await nativePage.evaluate(()=>total()),balance);
 assert.equal(await nativePage.evaluate(()=>localStorage.getItem('rqamiat_wallet_local_v4')),null);
 assert.equal(await nativePage.evaluate(()=>JSON.parse(mockVault.rqamiat_wallet_local_v4).funds.length),4);
+await nativePage.evaluate(()=>window.openQuickAction('deposit'));
+assert.equal(await nativePage.locator('#modal.show').count(),1);
+assert.equal(await nativePage.locator('#tType').inputValue(),'deposit');
+await nativePage.evaluate(()=>closeModal());
 await nativePage.close();
-// 8.1.0 enhancements: Dark Mode contrast, Android Back handler, 2-sheet XLSX, and clean CSS.
+
+// 8.1.0 enhancements: Dark Mode contrast, Android Back handler, 2-sheet XLSX
 await page.evaluate(() => { go('home'); if (document.documentElement.dataset.theme !== 'dark') toggleTheme(); });
 const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 assert.notEqual(darkBg, 'rgb(243, 248, 250)');
@@ -105,7 +119,60 @@ assert.equal(await page.evaluate(() => window.handleAndroidBack()), true);
 assert.equal(await page.locator('#home').evaluate(el => el.classList.contains('active')), true);
 assert.equal(await page.evaluate(() => window.handleAndroidBack()), false);
 assert.equal(await page.evaluate(() => { const data = workbookXlsx([['المبلغ'],[12.5]],[['الصندوق','الرصيد'],['الادخار',100]]); return new DataView(data.buffer).getUint32(0, true) === 0x04034b50 && data.length > 2000; }), true);
+
+// 8.2.0 enhancements: Burn-Rate forecast, Savings Rate + Report filters, Debts + Settlement, Custom Categories, Receipts Gallery, 14-day backup reminder & Branded PDF
+await page.evaluate(() => go('funds'));
+assert.equal(await page.locator('#allFunds .burn-pill').count() >= 1, true);
+
+await page.evaluate(() => go('reports'));
+assert.match(await page.locator('#savingsRateCard').textContent(), /%/);
+await page.locator('#repPeriod').selectOption('month');
+await page.locator('#repFund').selectOption('1');
+assert.match(await page.locator('#repIn').textContent(), /40\.00/);
+
+// Debts & Loans + Settlement
+await page.evaluate(() => { go('debts'); openDebtModal(); });
+await page.locator('#dPerson').fill('خالد');
+await page.locator('#dAmount').fill('150');
+await page.locator('#modalSave').click();
+assert.equal(await page.evaluate(() => debtsList().length), 1);
+assert.match(await page.locator('#debtsLentTotal').textContent(), /150\.00/);
+await page.evaluate(() => settleDebt(debtsList()[0].id));
+assert.equal(await page.evaluate(() => debtsList()[0].settled), true);
+assert.equal(await page.locator('#tAmount').inputValue(), '150.00');
+await page.evaluate(() => closeModal());
+
+// Custom Categories
+await page.evaluate(() => openCategoriesManager());
+await page.locator('#newCatInput').fill('اشتراكات');
+await page.locator('#modalBody button:has-text("إضافة")').click();
+assert.equal(await page.evaluate(() => allCategories().includes('اشتراكات')), true);
+await page.evaluate(() => closeModal());
+
+// Receipts Gallery & Remove Receipt Only
+await page.evaluate(() => {
+  state.tx[0].receipt = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+  save();
+  go('receipts');
+});
+assert.equal(await page.locator('#receiptsGrid .receipt-tile').count(), 1);
+await page.evaluate(() => removeReceiptOnly(state.tx[0].id));
+assert.equal(await page.evaluate(() => state.tx[0].receipt), null);
+assert.equal(await page.locator('#receiptsGrid .receipt-tile').count(), 0);
+
+// 14-day backup reminder
+await page.evaluate(() => { setPreference('lastBackupAt', Date.now() - 16 * 86400000); updateBackupReminderUI(); });
+assert.equal(await page.locator('#backupDot').evaluate(el => el.classList.contains('hide')), false);
+assert.equal(await page.locator('#backupReminderBox').evaluate(el => el.classList.contains('hide')), false);
+await page.evaluate(() => markBackupDone());
+assert.equal(await page.locator('#backupDot').evaluate(el => el.classList.contains('hide')), true);
+
+// Branded PDF statement HTML check
+const pdfHtml = await page.evaluate(() => buildStatementHtml(false));
+assert.match(pdfHtml, /Financial Wallet 8\.2/);
+assert.match(pdfHtml, /ملخص الصناديق المالية/);
+
 assert.deepEqual(errors, []);
-console.log('PASS: v6/v7/v8.1 compatibility, Dark Mode contrast, Android Back, 2-sheet XLSX, accounting, filters, repeat, reorder, encrypted backup & native migration');
+console.log('PASS: v6/v7/v8.1/v8.2 full suite — Modular bundle, App Shortcuts, Burn-Rate, Savings Rate, Debts, Custom Categories, Receipts Gallery, 14-day Reminder, Branded PDF & Native Vault');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

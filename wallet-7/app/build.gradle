@@ -7,8 +7,8 @@ android {
         applicationId 'com.rqamiat.financialwallet'
         minSdk 24
         targetSdk 36
-        versionCode 80100
-        versionName '8.1.0'
+        versionCode 80200
+        versionName '8.2.0'
     }
     buildTypes {
         debug {

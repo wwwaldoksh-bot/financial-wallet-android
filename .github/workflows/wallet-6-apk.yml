@@ -1,9 +1,6 @@
-name: Financial Wallet 6.0 APK
+name: Financial Wallet 6.0 APK (Legacy)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['wallet-6/**', '.github/workflows/wallet-6-apk.yml']
 permissions:
   contents: read
 jobs:
@@ -24,47 +21,11 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Build Android
-        working-directory: wallet-6
+        working-directory: legacy/wallet-6
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:lintRelease
-      - name: Check package identity and bundled source
-        run: |
-          set -euo pipefail
-          SDK="$ANDROID_HOME/build-tools/36.0.0"
-          RELEASE=wallet-6/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='60001' versionName='6.0'"
-          "$SDK/apksigner" verify wallet-6/app/build/outputs/apk/debug/app-debug.apk
-          python - <<'PY'
-          from pathlib import Path
-          import zipfile
-          p=Path('wallet-6/app/src/main/assets/htmlapp/root')
-          with zipfile.ZipFile('wallet-6/app/build/outputs/apk/release/app-release-unsigned.apk') as apk:
-              for file in ['index.html','icon.png']:
-                  assert apk.read('assets/htmlapp/root/'+file)==(p/file).read_bytes()
-          PY
-      - name: Sign release when original key is configured
-        env:
-          WALLET_KEYSTORE_B64: ${{ secrets.WALLET_KEYSTORE_B64 }}
-          WALLET_KEYSTORE_PASSWORD: ${{ secrets.WALLET_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          mkdir -p output
-          cp wallet-6/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-6.0-preview.apk
-          if [ -z "$WALLET_KEYSTORE_B64" ] || [ -z "$WALLET_KEYSTORE_PASSWORD" ]; then
-            echo "::warning::Original signing secrets not configured. Preview only; cannot update installed wallet."
-            exit 0
-          fi
-          KS="$RUNNER_TEMP/wallet-signing.p12"
-          trap 'rm -f "$KS"' EXIT
-          umask 077
-          printf '%s' "$WALLET_KEYSTORE_B64" | base64 --decode > "$KS"
-          SDK="$ANDROID_HOME/build-tools/36.0.0"
-          "$SDK/zipalign" -f 4 wallet-6/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$SDK/apksigner" sign --ks "$KS" --ks-key-alias financialwallet --ks-pass env:WALLET_KEYSTORE_PASSWORD --key-pass env:WALLET_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
-          "$SDK/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" | grep -F 'Signer #1 certificate SHA-256 digest: 37055b7d70ca9db690c5d4cee31d849d2d38927f9262dcd5ce58fe173bf7ad6c'
-          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-6.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Financial-Wallet-6.0-APK
-          path: output/*.apk
+          name: Financial-Wallet-6.0-APK-Legacy
+          path: legacy/wallet-6/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

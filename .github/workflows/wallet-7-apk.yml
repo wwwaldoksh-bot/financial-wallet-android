@@ -1,11 +1,11 @@
-name: Financial Wallet 8.1.0 APK
+name: Financial Wallet 8.2.0 APK
 on:
   workflow_dispatch:
   push:
     branches: [main, develop/wallet-8]
     paths: ['wallet-7/**', '.github/workflows/wallet-7-apk.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify modular web-src bundle sync
+        working-directory: wallet-7
+        run: node scripts/build-web.mjs --check
       - name: Test financial interface and backup restoration
         working-directory: wallet-7
         run: |
@@ -40,7 +43,7 @@ jobs:
           set -euo pipefail
           SDK="$ANDROID_HOME/build-tools/36.0.0"
           RELEASE=wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='80100' versionName='8.1.0'"
+          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='80200' versionName='8.2.0'"
           "$SDK/apksigner" verify wallet-7/app/build/outputs/apk/debug/app-debug.apk
           python - <<'PY'
           from pathlib import Path
@@ -55,13 +58,13 @@ jobs:
           set -euo pipefail
           mkdir -p offline-signing
           SDK="$ANDROID_HOME/build-tools/36.0.0"
-          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/Financial-Wallet-8.1.0-unsigned.apk
-          "$SDK/zipalign" -c 4 offline-signing/Financial-Wallet-8.1.0-unsigned.apk
+          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/Financial-Wallet-8.2.0-unsigned.apk
+          "$SDK/zipalign" -c 4 offline-signing/Financial-Wallet-8.2.0-unsigned.apk
           cp "$SDK/lib/apksigner.jar" offline-signing/apksigner.jar
       - name: Upload unsigned APK and signing utility
         uses: actions/upload-artifact@v4
         with:
-          name: Financial-Wallet-8.1.0-offline-signing
+          name: Financial-Wallet-8.2.0-offline-signing
           path: offline-signing/
           retention-days: 3
           if-no-files-found: error
@@ -72,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          cp wallet-7/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-8.1.0-preview.apk
+          cp wallet-7/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-8.2.0-preview.apk
           if [ -z "$WALLET_KEYSTORE_B64" ] || [ -z "$WALLET_KEYSTORE_PASSWORD" ]; then
             echo "::warning::Original signing secrets not configured. Preview only; cannot update installed wallet."
             exit 0
@@ -85,10 +88,28 @@ jobs:
           "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" sign --ks "$KS" --ks-key-alias financialwallet --ks-pass env:WALLET_KEYSTORE_PASSWORD --key-pass env:WALLET_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" | grep -F 'Signer #1 certificate SHA-256 digest: 37055b7d70ca9db690c5d4cee31d849d2d38927f9262dcd5ce58fe173bf7ad6c'
-          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-8.1.0.apk
+          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-8.2.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Financial-Wallet-8.1.0-APK
+          name: Financial-Wallet-8.2.0-APK
           path: output/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish signed release to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f output/Financial-Wallet-8.2.0.apk ]; then
+            echo "Signed release APK not present (configure WALLET_KEYSTORE_B64 & WALLET_KEYSTORE_PASSWORD to auto-publish GitHub Release)."
+            exit 0
+          fi
+          TAG="v8.2.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" output/Financial-Wallet-8.2.0.apk --clobber
+          else
+            gh release create "$TAG" output/Financial-Wallet-8.2.0.apk \
+              --title "Financial Wallet 8.2.0" \
+              --notes "Financial Wallet 8.2.0 — App Shortcuts, Encrypted Backup Share, Burn-Rate Forecast, Savings Rate & Report Filters, Debts & Loans, Custom Categories, Receipts Gallery & Branded Raqamyat PDF Statement."
+          fi

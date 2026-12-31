@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#086b4c">
+<title>Financial Wallet 8.2 | Raqamyat</title>
+<style>
+/*__STYLES__*/
+</style>
+</head>
+<body>
+<div id="lockScreen" class="lock-screen hide" role="main">
+  <div class="lock-card">
+    <div class="lock-logo">◈</div>
+    <strong style="font-size:20px">Financial Wallet</strong>
+    <h1 style="font-size:18px;margin:16px 0 8px">نقل بيانات المحفظة السابقة</h1>
+    <p id="lockMessage" class="muted">لديك بيانات محفوظة بكلمة مرور من الإصدار السابق. أدخلها مرة واحدة لنقل البيانات إلى النسخة الجديدة.</p>
+    <input id="vaultPassword" type="password" autocomplete="off" placeholder="كلمة المرور السابقة" onkeydown="if(event.key==='Enter')unlockVault()">
+    <button class="btn full" onclick="unlockVault()">نقل البيانات وفتح المحفظة</button>
+    <p class="muted" style="margin-top:14px">لن تُحذف النسخة المشفرة القديمة أثناء النقل.</p>
+  </div>
+</div>
+
+<div class="shell is-home">
+  <header class="head">
+    <div class="brand">
+      <div class="headtop">
+        <div class="brandmark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="20" height="16" rx="3"/>
+            <path d="M2 9V5a3 3 0 0 1 3-3h14M15 12h7v7h-7a3.5 3.5 0 0 1 0-7Z"/>
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <strong>Financial Wallet</strong>
+          <small>by Raqamyat · رقميات</small>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="round" id="privacyToggle" onclick="togglePrivate()" aria-label="إخفاء الأرصدة" title="إخفاء الأرصدة"></button>
+        <button class="round" onclick="go('funds');setTimeout(()=>$('fundSearch')?.focus(),60)" aria-label="بحث" title="بحث">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></svg>
+        </button>
+        <button class="round" id="settingsHeaderBtn" onclick="go('settings')" aria-label="الإعدادات" title="الإعدادات">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <i id="backupDot" class="dot-alert hide"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="balance-card" dir="rtl">
+      <div class="balance-top">
+        <span class="balance-wallet" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="6" width="20" height="15" rx="3"/><path d="M2 9V5a2.5 2.5 0 0 1 2.5-2.5H19M15 12h7v6h-7a3 3 0 0 1 0-6Z"/>
+          </svg>
+        </span>
+        <span class="balance-label">إجمالي الأرصدة</span>
+      </div>
+      <div class="balance-number">
+        <strong class="total" id="total">0.00</strong>
+        <span class="currency" id="currencyHero">AED</span>
+      </div>
+      <div class="balance-divider"></div>
+      <div class="balance-month">
+        <div class="balance-stat balance-in">
+          <span class="balance-stat-label">إيداعات الشهر</span>
+          <strong><span aria-hidden="true">↓</span> +<span id="deposits">0.00</span></strong>
+        </div>
+        <div class="balance-stat balance-out">
+          <span class="balance-stat-label">سحوبات الشهر</span>
+          <strong><span aria-hidden="true">↑</span> −<span id="withdrawals">0.00</span></strong>
+        </div>
+      </div>
+    </div>
+    <div class="hero-bottom hide"><span id="heroFunds"></span><span id="heroRecon"></span></div>
+  </header>
+
+  <main class="main">
+    <!-- HOME -->
+    <section id="home" class="page active">
+      <div class="quick">
+        <button onclick="openTx('deposit')">
+          <span class="qicon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></span>
+          إيداع
+        </button>
+        <button onclick="openTx('withdraw')">
+          <span class="qicon out"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+          سحب
+        </button>
+        <button onclick="openTx('transfer')">
+          <span class="qicon"><svg viewBox="0 0 24 24"><path d="M7 16 3 12l4-4M3 12h14M17 8l4 4-4 4M21 12H7"/></svg></span>
+          تحويل
+        </button>
+      </div>
+      <div class="sectiontitle">
+        <h2>الصناديق المالية</h2>
+        <button class="link" onclick="openFund()">＋ صندوق جديد</button>
+      </div>
+      <div id="homeFunds"></div>
+      <div id="dueHome" class="hide"></div>
+    </section>
+
+    <!-- FUNDS -->
+    <section id="funds" class="page">
+      <div class="pagehead">
+        <h2>الصناديق المالية</h2>
+        <div class="pagehead-actions">
+          <button class="btn ghost sm" id="reorderToggleBtn" onclick="toggleReorderMode()">ترتيب</button>
+          <button class="btn sm" onclick="openFund()">＋ صندوق</button>
+        </div>
+      </div>
+      <div class="v7-actions">
+        <button class="btn secondary full" onclick="openAllocation()">توزيع مبلغ على الصناديق</button>
+      </div>
+      <div class="toolbar">
+        <input id="fundSearch" placeholder="ابحث عن صندوق..." oninput="render()">
+      </div>
+      <div id="allFunds" class="funds-list"></div>
+      <div id="v8FundAlerts"></div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="history" class="page">
+      <div class="pagehead">
+        <h2>سجل العمليات</h2>
+        <div class="pagehead-actions">
+          <button class="btn ghost sm" onclick="go('receipts')">📎 الإيصالات</button>
+          <button class="btn secondary sm" onclick="openFavorites()">★ المفضلة</button>
+          <button class="btn sm" onclick="openExportSheet()">تصدير ▾</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <input id="txSearch" placeholder="ابحث بالصندوق أو الفئة أو الملاحظة..." oninput="render()">
+        <button class="btn ghost sm" id="filterToggleBtn" onclick="toggleFilterDrawer()" style="flex:none">
+          تصفية <span id="filterBadge" class="filter-badge hide">0</span>
+        </button>
+      </div>
+      <div id="filterDrawer" class="filter-drawer collapsed">
+        <div class="filter-grid">
+          <div>
+            <label for="txFilter">النوع</label>
+            <select id="txFilter" onchange="render()">
+              <option value="all">الكل</option>
+              <option value="deposit">إيداع</option>
+              <option value="withdraw">سحب</option>
+              <option value="transfer">تحويل</option>
+            </select>
+          </div>
+          <div>
+            <label for="txFund">الصندوق</label>
+            <select aria-label="الصندوق" id="txFund" onchange="render()"><option value="">كل الصناديق</option></select>
+          </div>
+          <div>
+            <label for="txCategory">الفئة</label>
+            <select aria-label="الفئة" id="txCategory" onchange="render()"><option value="">كل الفئات</option></select>
+          </div>
+          <div style="display:flex;align-items:flex-end">
+            <button class="btn ghost sm full" onclick="resetHistoryFilters()">إعادة ضبط</button>
+          </div>
+          <div>
+            <label for="dateFrom">من تاريخ</label>
+            <input type="date" id="dateFrom" onchange="render()">
+          </div>
+          <div>
+            <label for="dateTo">إلى تاريخ</label>
+            <input type="date" id="dateTo" onchange="render()">
+          </div>
+        </div>
+      </div>
+      <div id="undoWrap" class="v7-actions hide">
+        <button class="btn secondary" onclick="undoOperation()">↩ تراجع عن آخر تعديل أو إلغاء</button>
+      </div>
+      <div class="card" id="historyRows"></div>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="reports" class="page">
+      <div class="pagehead">
+        <h2>التقارير المالية</h2>
+        <button class="btn secondary sm" onclick="printReport(false)">طباعة PDF</button>
+      </div>
+      <div class="toolbar">
+        <select id="repPeriod" aria-label="فترة التقرير" onchange="render()">
+          <option value="all">كل الفترات</option>
+          <option value="month">هذا الشهر</option>
+          <option value="30d">آخر 30 يوماً</option>
+          <option value="90d">آخر 3 أشهر</option>
+        </select>
+        <select id="repFund" aria-label="تصفية التقرير حسب الصندوق" onchange="render()">
+          <option value="">كل الصناديق</option>
+        </select>
+      </div>
+      <div class="metricgrid">
+        <div class="metric"><small>إيداعات الفترة</small><strong id="repIn">0.00</strong></div>
+        <div class="metric"><small>سحوبات الفترة</small><strong id="repOut">0.00</strong></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">معدل الادخار الشهري</strong>
+        <div id="savingsRateCard"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">الحركة خلال آخر 6 أشهر</strong>
+        <div class="muted">اضغط على أي شهر لعرض تفاصيله الدقيقة</div>
+        <div class="report-legend">
+          <span><i style="background:var(--accent)"></i>إيداعات</span>
+          <span><i style="background:var(--red)"></i>سحوبات</span>
+        </div>
+        <div id="chartTip" class="chart-tip hide"></div>
+        <div id="chart" class="chart"></div>
+        <div id="chartLabels" class="chartlabels"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">توزيع الأرصدة</strong>
+        <div id="donutBox"></div>
+        <div id="distribution"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">مصروفات الفترة حسب الفئة</strong>
+        <div id="v8Categories"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">ملخص آخر 30 يوماً</strong>
+        <div class="insight-grid">
+          <div><small>صافي الحركة</small><strong id="net30">0.00</strong></div>
+          <div><small>عدد العمليات</small><strong id="count30">0</strong></div>
+        </div>
+        <div id="topSpending" class="muted" style="margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">مقارنة الشهر الحالي بالسابق</strong>
+        <div id="monthCompare" class="v7-compare"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">أهداف الادخار</strong>
+        <div id="v8Goals"></div>
+      </div>
+      <div class="card">
+        <strong class="card-title">التقويم المالي للالتزامات</strong>
+        <div id="v8Calendar"></div>
+      </div>
+    </section>
+
+    <!-- DEBTS & LOANS -->
+    <section id="debts" class="page">
+      <div class="pagehead">
+        <h2>السلف والديون</h2>
+        <button class="btn sm" onclick="openDebtModal()">＋ إضافة</button>
+      </div>
+      <div class="metricgrid">
+        <div class="metric"><small>لي (عند الآخرين)</small><strong id="debtsLentTotal" style="color:var(--accent)">0.00</strong></div>
+        <div class="metric"><small>عليّ (مطلوب سداده)</small><strong id="debtsOwedTotal" style="color:var(--red)">0.00</strong></div>
+      </div>
+      <div class="seg-tabs">
+        <button id="debtTabLent" class="active" onclick="setDebtTab('lent')">لي (أقرضته)</button>
+        <button id="debtTabOwed" onclick="setDebtTab('owed')">عليّ (اقترضته)</button>
+      </div>
+      <div id="debtsRows"></div>
+    </section>
+
+    <!-- RECEIPTS GALLERY -->
+    <section id="receipts" class="page">
+      <div class="pagehead">
+        <h2>معرض الإيصالات</h2>
+        <button class="btn ghost sm" onclick="go('history')">العودة للسجل</button>
+      </div>
+      <div class="notice" id="receiptsStatsBar">جاري حساب مساحة الإيصالات المشفّرة...</div>
+      <div id="receiptsGrid"></div>
+    </section>
+
+    <!-- RECURRING -->
+    <section id="recurring" class="page">
+      <div class="pagehead">
+        <h2>الالتزامات والتذكيرات</h2>
+        <button class="btn sm" onclick="openRecurring()">＋ إضافة</button>
+      </div>
+      <div class="notice">تذكيرات مالية محلية. لا يُخصم أو يُضاف أي مبلغ تلقائياً؛ استخدم «تسجيل الآن» لتأكيد العملية يدوياً.</div>
+      <div id="upcomingDue" class="card"></div>
+      <div id="recurringRows"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="settings" class="page">
+      <div class="pagehead"><h2>الإعدادات</h2></div>
+      <div class="card">
+        <div class="setting">
+          <div><b>قفل البصمة</b><small id="bioStatus">يتطلب تطبيق Android</small></div>
+          <button class="btn secondary v7-switch" id="bioToggle" onclick="toggleBiometric()">تفعيل</button>
+        </div>
+        <div class="setting">
+          <div><b>الوضع الليلي</b><small>مظهر داكن مريح للعين</small></div>
+          <button class="btn secondary v7-switch" id="themeToggle" onclick="toggleTheme()">تفعيل</button>
+        </div>
+        <div class="setting">
+          <div><b>حجم الخط</b><small>اختر الحجم الأنسب للقراءة</small></div>
+          <select id="fontScale" onchange="changeFontSize(this.value)" aria-label="حجم الخط">
+            <option value="1">مريح</option>
+            <option value="1.12">كبير</option>
+            <option value="1.25">كبير جداً</option>
+          </select>
+        </div>
+        <div class="setting">
+          <div><b>العملة</b><small>عملة عرض المحفظة</small></div>
+          <select id="currency" onchange="changeCurrency(this.value)">
+            <option value="AED">AED — درهم إماراتي</option>
+            <option value="SAR">SAR — ريال سعودي</option>
+            <option value="USD">USD — دولار أمريكي</option>
+            <option value="EGP">EGP — جنيه مصري</option>
+            <option value="KWD">KWD — دينار كويتي</option>
+            <option value="QAR">QAR — ريال قطري</option>
+            <option value="OMR">OMR — ريال عماني</option>
+            <option value="BHD">BHD — دينار بحريني</option>
+            <option value="JOD">JOD — دينار أردني</option>
+            <option value="SDG">SDG — جنيه سوداني</option>
+            <option value="EUR">EUR — يورو</option>
+            <option value="GBP">GBP — جنيه إسترليني</option>
+          </select>
+        </div>
+        <div class="notice">تغيير العملة يغيّر رمز العرض فقط ولا يحوّل قيمة الأرصدة بسعر الصرف.</div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">أدوات مالية إضافية</strong>
+        <div class="v7-actions">
+          <button class="btn secondary" onclick="go('debts')">🤝 السلف والديون</button>
+          <button class="btn secondary" onclick="go('recurring')">📅 الالتزامات</button>
+        </div>
+        <div class="v7-actions">
+          <button class="btn ghost" onclick="openCategoriesManager()">🏷 إدارة الفئات المخصصة</button>
+          <button class="btn ghost" onclick="go('receipts')">📎 معرض الإيصالات</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">المطابقة البنكية</strong>
+        <div class="v7-recon" id="v7Recon" role="status">
+          <b>حالة المطابقة</b>
+          <span id="v7ReconStatus">لم تتم المطابقة</span>
+        </div>
+        <div class="muted">إدخال يدوي؛ لا يتصل التطبيق بالبنك.</div>
+        <div class="field">
+          <label for="bank">الرصيد الفعلي في البنك</label>
+          <input type="number" id="bank" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+        </div>
+        <button class="btn full" onclick="saveBank()">حفظ ومطابقة</button>
+        <div id="bankResult" class="notice"></div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">النسخ الاحتياطي والاستعادة</strong>
+        <div id="backupReminderBox" class="notice amber hide"></div>
+        <p class="muted" style="margin:4px 0 10px">احفظ نسخة من الصناديق والعمليات والديون والفئات على جهازك. الاستعادة تستبدل البيانات الحالية.</p>
+        <div class="sheetactions" style="margin-top:8px">
+          <button class="btn" onclick="backup()">نسخة JSON</button>
+          <button class="btn secondary" onclick="$('restore').click()">استعادة</button>
+        </div>
+        <div class="sheetactions" style="margin-top:8px">
+          <button class="btn secondary" onclick="openEncryptedBackup(false)">🔒 حفظ مشفّرة</button>
+          <button class="btn secondary" onclick="openEncryptedBackup(true)">📤 مشاركة مشفّرة</button>
+        </div>
+        <div class="setting" style="margin-top:12px">
+          <div><b>نسخ تلقائية محلية</b><small id="snapshotStatus">نسخة مشفّرة يومياً داخل التطبيق (آخر 7 أيام)</small></div>
+          <button id="snapshotToggle" class="btn secondary" onclick="toggleSnapshot()">تفعيل</button>
+        </div>
+        <button class="btn ghost full" onclick="restoreSnapshotExport()">تصدير آخر نسخة تلقائية</button>
+        <input class="hide" type="file" id="restore" accept=".json,application/json" onchange="restoreFile(event)">
+      </div>
+
+      <div class="card">
+        <strong class="card-title">الخصوصية والتصدير</strong>
+        <p class="muted" style="margin:4px 0 10px">تُشفّر بيانات المحفظة والديون والإيصالات والتذكيرات محلياً عبر Android Keystore + AES-256-GCM دون أي خوادم خارجية. الاتصال الوحيد بالإنترنت عند التحقق الاختياري من تحديثات GitHub الموثّقة.</p>
+        <div class="sheetactions" style="margin-top:8px">
+          <button class="btn secondary" onclick="exportXlsx()">تصدير Excel</button>
+          <button class="btn ghost" onclick="exportCSV()">تصدير CSV</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong class="card-title">Financial Wallet 8.2.0</strong>
+        <p class="muted" style="margin:4px 0 10px">إدارة مالية شخصية · Raqamyat</p>
+        <button class="btn secondary full" onclick="checkUpdates()">التحقق من التحديثات</button>
+        <div class="setting" style="margin-top:10px">
+          <div><b>التحقق التلقائي من التحديثات</b><small>يتصل بـ GitHub Releases فقط للتحقق من الإصدار</small></div>
+          <button id="autoUpdateToggle" class="btn secondary" onclick="toggleAutoUpdates()">تفعيل</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="bottom" aria-label="التنقل">
+  <button class="active" data-page="home" onclick="go('home')">
+    <span><svg viewBox="0 0 24 24"><path d="m3 10.5 9-7.5 9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg></span>
+    الرئيسية
+  </button>
+  <button data-page="funds" onclick="go('funds')">
+    <span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h3M7 16.5h4"/></svg></span>
+    الصناديق
+  </button>
+  <button data-page="history" onclick="go('history')">
+    <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
+    العمليات
+  </button>
+  <button data-page="reports" onclick="go('reports')">
+    <span><svg viewBox="0 0 24 24"><path d="M4 20v-6m5 6V9m5 11V5m5 15V3"/></svg></span>
+    التقارير
+  </button>
+</nav>
+
+<div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <div class="sheetactions" id="modalActions">
+      <button class="btn ghost" id="modalCancel" onclick="closeModal()">إلغاء</button>
+      <button class="btn" id="modalSave">حفظ</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/*__SCRIPTS__*/
+</script>
+</body>
+</html>
