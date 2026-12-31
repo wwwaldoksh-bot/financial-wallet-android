@@ -4,7 +4,9 @@
   <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
   <uses-permission android:name="android.permission.USE_FINGERPRINT"/>
   <application android:allowBackup="false" android:supportsRtl="true"
-      android:label="${walletLabel}" android:icon="@drawable/wallet_icon"
+      android:label="${walletLabel}"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher_round"
       android:theme="@style/Theme.AppCompat.Light.NoActionBar"
       android:usesCleartextTraffic="false">
     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">

@@ -62,6 +62,7 @@ assert.equal(await page.evaluate(()=>state.tx.at(-1).category),'طعام');
 assert.equal(await page.evaluate(()=>state.tx.at(-1).favorite),true);
 const newBalance=await page.evaluate(()=>total());
 await page.evaluate(()=>go('history'));
+await page.locator('#filterToggleBtn').click();
 await page.locator('#txFund').selectOption('1');await page.locator('#txCategory').selectOption('طعام');
 assert.equal(await page.locator('#historyRows .txrow').count(),1);
 await page.evaluate(()=>repeatTx(state.tx.at(-1).id));
@@ -93,7 +94,18 @@ assert.equal(await nativePage.evaluate(()=>total()),balance);
 assert.equal(await nativePage.evaluate(()=>localStorage.getItem('rqamiat_wallet_local_v4')),null);
 assert.equal(await nativePage.evaluate(()=>JSON.parse(mockVault.rqamiat_wallet_local_v4).funds.length),4);
 await nativePage.close();
-assert.deepEqual(errors,[]);
-console.log('PASS: v6/v7 compatibility, accounting, categories, filters, repeat, reorder, encrypted backup and native migration mock');
+// 8.1.0 enhancements: Dark Mode contrast, Android Back handler, 2-sheet XLSX, and clean CSS.
+await page.evaluate(() => { go('home'); if (document.documentElement.dataset.theme !== 'dark') toggleTheme(); });
+const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+assert.notEqual(darkBg, 'rgb(243, 248, 250)');
+const darkFundAmountColor = await page.evaluate(() => getComputedStyle(document.querySelector('#homeFunds .amount')).color);
+assert.notEqual(darkFundAmountColor, 'rgb(19, 44, 40)');
+await page.evaluate(() => { go('settings'); });
+assert.equal(await page.evaluate(() => window.handleAndroidBack()), true);
+assert.equal(await page.locator('#home').evaluate(el => el.classList.contains('active')), true);
+assert.equal(await page.evaluate(() => window.handleAndroidBack()), false);
+assert.equal(await page.evaluate(() => { const data = workbookXlsx([['المبلغ'],[12.5]],[['الصندوق','الرصيد'],['الادخار',100]]); return new DataView(data.buffer).getUint32(0, true) === 0x04034b50 && data.length > 2000; }), true);
+assert.deepEqual(errors, []);
+console.log('PASS: v6/v7/v8.1 compatibility, Dark Mode contrast, Android Back, 2-sheet XLSX, accounting, filters, repeat, reorder, encrypted backup & native migration');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
