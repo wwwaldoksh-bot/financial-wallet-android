@@ -1,4 +1,4 @@
-name: Financial Wallet 7.0 APK
+name: Financial Wallet 7.1 APK
 on:
   workflow_dispatch:
   push:
@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           SDK="$ANDROID_HOME/build-tools/36.0.0"
           RELEASE=wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='70000' versionName='7.0'"
+          "$SDK/aapt" dump badging "$RELEASE" | grep -F "package: name='com.rqamiat.financialwallet' versionCode='70100' versionName='7.1'"
           "$SDK/apksigner" verify wallet-7/app/build/outputs/apk/debug/app-debug.apk
           python - <<'PY'
           from pathlib import Path
@@ -55,13 +55,13 @@ jobs:
           set -euo pipefail
           mkdir -p offline-signing
           SDK="$ANDROID_HOME/build-tools/36.0.0"
-          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/Financial-Wallet-7.0-unsigned.apk
-          "$SDK/zipalign" -c 4 offline-signing/Financial-Wallet-7.0-unsigned.apk
+          "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/Financial-Wallet-7.1-unsigned.apk
+          "$SDK/zipalign" -c 4 offline-signing/Financial-Wallet-7.1-unsigned.apk
           cp "$SDK/lib/apksigner.jar" offline-signing/apksigner.jar
       - name: Upload private offline signing materials
         uses: actions/upload-artifact@v4
         with:
-          name: Financial-Wallet-7.0-offline-signing
+          name: Financial-Wallet-7.1-offline-signing
           path: offline-signing/
           retention-days: 3
           if-no-files-found: error
@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          cp wallet-7/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-7.0-preview.apk
+          cp wallet-7/app/build/outputs/apk/debug/app-debug.apk output/Financial-Wallet-7.1-preview.apk
           if [ -z "$WALLET_KEYSTORE_B64" ] || [ -z "$WALLET_KEYSTORE_PASSWORD" ]; then
             echo "::warning::Original signing secrets not configured. Preview only; cannot update installed wallet."
             exit 0
@@ -85,10 +85,10 @@ jobs:
           "$SDK/zipalign" -f 4 wallet-7/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" sign --ks "$KS" --ks-key-alias financialwallet --ks-pass env:WALLET_KEYSTORE_PASSWORD --key-pass env:WALLET_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" | grep -F 'Signer #1 certificate SHA-256 digest: 37055b7d70ca9db690c5d4cee31d849d2d38927f9262dcd5ce58fe173bf7ad6c'
-          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-7.0.apk
+          cp "$RUNNER_TEMP/signed.apk" output/Financial-Wallet-7.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Financial-Wallet-7.0-APK
+          name: Financial-Wallet-7.1-APK
           path: output/*.apk
           if-no-files-found: error
           retention-days: 30

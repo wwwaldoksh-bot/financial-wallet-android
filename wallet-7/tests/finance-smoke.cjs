@@ -10,6 +10,12 @@ await page.goto('file://'+path.resolve(__dirname,'../app/src/main/assets/htmlapp
 await page.evaluate(()=>{state={version:2,funds:[{id:1,name:'الادخار',balance:10000,goal:50000},{id:2,name:'الطوارئ',balance:20000,goal:0},{id:3,name:'النفقات',balance:30000,goal:0},{id:4,name:'السفر',balance:40000,goal:0}],tx:[],bank:100000,currency:'AED',nextId:5};save();});
 assert.equal(await page.locator('#homeFunds .fund-card').count(),4);
 assert.equal(await page.locator('#homeFunds .reorder-mini').count(),0);
+assert.equal(await page.locator('#home #v7Recon').count(),0);
+assert.equal(await page.locator('#home button[onclick="openAllocation()"]').count(),0);
+assert.equal(await page.locator('#home button[onclick="go(\'recurring\')"]').count(),0);
+assert.equal(await page.locator('#funds button[onclick="openAllocation()"]').count(),1);
+assert.equal(await page.locator('#settings #v7Recon').count(),1);
+
 assert.match(await page.locator('#v7ReconStatus').textContent(),/متطابقة/);
 await page.evaluate(()=>openAllocation());
 await page.locator('#splitTotal').fill('100');
