@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.rqamiat.financialwallet'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    defaultConfig {
+        applicationId 'com.rqamiat.financialwallet'
+        minSdk 24
+        targetSdk 36
+        versionCode 60001
+        versionName '6.0'
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [walletLabel: 'Financial Wallet Preview']
+        }
+        release {
+            minifyEnabled false
+            manifestPlaceholders = [walletLabel: 'Financial Wallet']
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
