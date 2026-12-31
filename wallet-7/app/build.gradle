@@ -7,14 +7,14 @@ android {
         applicationId 'com.rqamiat.financialwallet'
         minSdk 24
         targetSdk 36
-        versionCode 70100
-        versionName '7.1'
+        versionCode 80000
+        versionName '8.0'
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.preview7'
+            applicationIdSuffix '.preview8'
             versionNameSuffix '-preview'
-            manifestPlaceholders = [walletLabel: 'Financial Wallet 7']
+            manifestPlaceholders = [walletLabel: 'Financial Wallet 8']
         }
         release {
             minifyEnabled false
