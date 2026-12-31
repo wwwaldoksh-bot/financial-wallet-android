@@ -80,10 +80,14 @@ public final class MainActivity extends FragmentActivity {
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create vault");
         return new File(dir,key+".bin");
     }
+    private boolean vaultExists(android.util.AtomicFile file) {
+        File base=file.getBaseFile();
+        return base.exists() || new File(base.getPath()+".bak").exists();
+    }
     private synchronized String vaultReadValue(String key) {
         try {
             android.util.AtomicFile file=new android.util.AtomicFile(vaultFile(key));
-            if(!file.exists())return "!ABSENT";
+            if(!vaultExists(file))return "!ABSENT";
             byte[] enc=file.readFully();
             if(enc.length>MAX_VAULT+128) return "!ERROR";
             return new String(unseal(enc,key),StandardCharsets.UTF_8);
@@ -95,7 +99,7 @@ public final class MainActivity extends FragmentActivity {
             byte[] plain=value.getBytes(StandardCharsets.UTF_8);
             if(plain.length>MAX_VAULT)return false;
             file=new android.util.AtomicFile(vaultFile(key));
-            if(file.exists()&&"!ERROR".equals(vaultReadValue(key)))return false;
+            if(vaultExists(file)&&"!ERROR".equals(vaultReadValue(key)))return false;
             byte[] enc=seal(plain,key);
             if(!Arrays.equals(plain,unseal(enc,key)))return false;
             out=file.startWrite();out.write(enc);file.finishWrite(out);out=null;
